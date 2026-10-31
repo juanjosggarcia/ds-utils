@@ -70,13 +70,17 @@ Disponible a través de la fachada pública `ds_utils.preprocessing.preprocessin
 
 * **Visualizaciones con Matplotlib (`ds_utils.eda.plot_utilities`)**:
   * `bold_matplotlib`: formateo matemático en LaTeX (`$\bf{...}$`) para títulos y etiquetas en figuras.
-  * `plot_circular_feature`: representación en coordenadas polares de variables cíclicas (horas, días de la semana).
+  * `plot_cyclic_feature_encoding`: representación en coordenadas polares de variables cíclicas (horas, días de la semana).
   * `plot_sensor_signals`: visualización simultánea de la señal original, la señal limpia y los eventos marcados como ruido.
   * `plot_model_anomaly_scores` y `plot_model_anomaly_score_distribution`: visualización temporal e histograma con KDE de puntuaciones de anomalía y umbral de decisión.
   * `plot_model_predictions`: comparativa de series reales frente a predicciones en el eje temporal con cálculo automático o personalizado de métricas (MAE).
   * `plot_model_feature_importance`: gráfico de barras horizontales ordenado para importancias de características o coeficientes lineales.
   * `plot_feature_space_projection`: proyección bidimensional del espacio de variables mediante PCA, t-SNE o UMAP con coloreado por scores o etiquetas.
   * `plot_confusion_matrix`: visualización de matrices de confusión mediante mapas de calor (heatmaps) para analizar aciertos y errores en problemas de clasificación binaria y multiclase.
+  * `plot_numerical_distributions:` visualización de distribuciones de variables numéricas mediante histogramas con KDE opcional y diagramas de caja (boxplots), facilitando el análisis de dispersión, asimetría y valores atípicos.
+  * `plot_categorical_distributions:` representación de distribuciones de variables categóricas mediante gráficos de barras horizontales, mostrando frecuencias absolutas o proporciones y etiquetas porcentuales.
+  * `plot_missing_values:` visualización de valores ausentes mediante un mapa de calor (heatmap) de la matriz de datos, con posibilidad de sustituir valores específicos por valores nulos antes de su representación.
+  * `plot_discriminative_power_categorical:` análisis del poder discriminativo de variables categóricas mediante gráficos de barras agrupadas que muestran la proporción de cada clase de la variable objetivo dentro de cada categoría de la característica.
 
 * **Previsualización y tablas HTML (`ds_utils.eda.preview_utilities`)**:
   * `preview_dataframe`: renderizado interactivo y estilizado de DataFrames en entornos Jupyter.

@@ -68,7 +68,7 @@ class Transformer(Protocol):
 
 # region Plots Functions -------------------------------------------------------
 
-def plot_circular_feature(
+def plot_cyclic_feature_encoding(
     df: pd.DataFrame,
     col_sin: str,
     col_cos: str,
@@ -721,6 +721,271 @@ def plot_confusion_matrix(
     fig.tight_layout()
     plt.show()
 
+
+def plot_numerical_distributions(
+    df: pd.DataFrame,
+    columns: list[str] | None = None,
+    kde: bool = True,
+    figsize: tuple[int, int] = (12, 4),
+) -> None:
+    """
+    Plot histograms and boxplots for numerical features.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        DataFrame containing numerical features.
+
+    columns : list[str], optional
+        Numerical columns to plot. If None, all numerical columns are selected.
+
+    kde : bool, default=True
+        Whether to display the KDE curve in histograms.
+
+    figsize : tuple[int, int], default=(12, 4)
+        Figure dimensions.
+    """
+
+    if columns is None:
+        columns = df.select_dtypes(include="number").columns.tolist()
+
+    for column in columns:
+
+        x = df[column]
+
+        fig, axes = plt.subplots(1, 2, figsize=figsize)
+
+        # Histogram
+        sns.histplot(x=x, kde=kde, ax=axes[0])
+        axes[0].set_title("Histograma")
+        axes[0].set_xlabel(column)
+        axes[0].set_ylabel("Frecuencia")
+
+        # Boxplot
+        sns.boxplot(x=x, ax=axes[1])
+        axes[1].set_title("Diagrama de caja")
+        axes[1].set_xlabel(column)
+
+        fig.suptitle(f'Análisis de la variable "{column}"')
+        fig.tight_layout(rect=[0, 0, 1, 0.93])
+
+        plt.show()
+
+
+def plot_categorical_distributions(
+    df: pd.DataFrame,
+    columns: list[str] | None = None,
+    stat: str = "proportion",
+    figsize: tuple[int, int] = (10, 5),
+) -> None:
+    """
+    Plot horizontal bar charts for categorical features.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        DataFrame containing categorical features.
+
+    columns : list[str], optional
+        Categorical columns to plot. If None, all categorical columns are selected.
+
+    stat : str, default="proportion"
+        Statistic to display on the bars. Accepted values depend on seaborn.countplot.
+
+    figsize : tuple[int, int], default=(10, 5)
+        Figure dimensions.
+    """
+
+    if columns is None:
+        columns = df.select_dtypes(
+            include=["object", "string", "category"]
+        ).columns.tolist()
+
+    for column in columns:
+
+        x = df[column]
+        order = x.value_counts().index
+
+        fig, ax = plt.subplots(figsize=figsize)
+
+        # Bar plot
+        sns.countplot(
+            y=x,
+            order=order,
+            stat=stat,
+            ax=ax
+        )
+
+        # Add percentage labels
+        if stat == "proportion":
+            ax.bar_label(
+                ax.containers[0],
+                labels=[
+                    f"{value:.1%}"
+                    for value in ax.containers[0].datavalues
+                ],
+                padding=3
+            )
+            ax.margins(x=0.15)
+
+        ax.set_title(f'Distribución de la variable "{column}"')
+        ax.set_xlabel("Proporción" if stat == "proportion" else stat.capitalize())
+        ax.set_ylabel(column)
+
+        fig.tight_layout()
+        plt.show()
+
+
+
+def plot_missing_values(
+    df: pd.DataFrame,
+    mapping: dict | None = None,
+    cmap: str = "viridis",
+    figsize: tuple[int, int] = (12, 6),
+) -> None:
+    """
+    Plot a heatmap showing missing values in a DataFrame.
+
+    This function provides a lightweight alternative to the ``missingno``
+    library, using only Pandas, Seaborn and Matplotlib.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        DataFrame to analyze.
+
+    mapping : dict, optional
+        Dictionary of values to replace with missing values.
+        For example: {"unknown": pd.NA}.
+
+    cmap : {"viridis", "plasma", "inferno", "magma", "cividis", "..."}, default="viridis"
+        Colormap used to represent matrix values.
+        Accepts any colormap supported by Matplotlib.
+        Available colormaps:
+        https://matplotlib.org/stable/users/explain/colors/colormaps.html
+
+    figsize : tuple[int, int], default=(12, 6)
+        Figure dimensions.
+    """
+
+    data = df.copy()
+
+    if mapping is not None:
+        data = data.replace(mapping)
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    # Plot missing values matrix
+    sns.heatmap(
+        data.isna(),
+        cbar=False,
+        yticklabels=False,
+        cmap=cmap,
+        linewidths=0,
+        ax=ax
+    )
+
+    # Add vertical separators between columns
+    for position in range(1, len(data.columns)):
+        ax.axvline(position, color="white", linewidth=1.5)
+
+    ax.set_title("Matriz de valores ausentes", pad=15)
+    ax.set_xlabel("Variables")
+    ax.set_ylabel("Observaciones")
+
+    # Rotate column labels
+    ax.set_xticklabels(
+        ax.get_xticklabels(),
+        rotation=45,
+        ha="right"
+    )
+
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_discriminative_power_categorical(
+    feature: ArrayLike,
+    target: pd.Series,
+    feature_name: str = "Feature",
+    title: str | None = None,
+) -> None:
+    """
+    Plot the distribution of a target variable across categories of a feature.
+
+    The function calculates the proportion of each target class within
+    every category of the feature and displays the results using a
+    grouped bar chart.
+
+    Parameters
+    ----------
+    feature : ArrayLike
+        Categorical feature used to group the observations.
+        Accepts pandas Series, NumPy arrays, lists and other array-like objects.
+
+    target : pd.Series
+        Target variable whose class proportions are analyzed.
+
+    feature_name : str, default="Feature"
+        Name assigned to the feature when it does not have an existing name.
+
+    title : str, optional
+        Custom plot title. If None, a default title is generated
+        using the feature and target names.
+
+    Returns
+    -------
+    None
+        Displays a grouped bar chart.
+    """
+
+    # Convert feature to a pandas Series
+    if isinstance(feature, pd.Series):
+        feature_series = feature.copy()
+
+        if not feature_series.index.equals(target.index):
+            raise ValueError(
+                "The feature and target must have identical indices."
+            )
+
+        if feature_series.name is None:
+            feature_series.name = feature_name
+
+    else:
+        feature_series = pd.Series(
+            feature,
+            index=target.index,
+            name=feature_name
+        )
+
+    # Validate feature and target lengths
+    if len(feature_series) != len(target):
+        raise ValueError(
+            "The feature and target must have the same number of observations."
+        )
+
+    # Calculate target class proportions within each feature category
+    counts = (
+        target.groupby(feature_series)
+        .value_counts(normalize=True)
+        .reset_index(name="Proportion")
+    )
+
+    # Generate default title
+    if title is None:
+        title = (
+            f"Discriminative power of {feature_series.name} "
+            f"on {target.name}"
+        )
+
+    # Plot discriminative power
+    sns.catplot(
+        data=counts,
+        x=feature_series.name,
+        y="Proportion",
+        hue=target.name,
+        kind="bar",
+    ).set(title=title)
 
 
 # endregion Plots Functions ----------------------------------------------------
