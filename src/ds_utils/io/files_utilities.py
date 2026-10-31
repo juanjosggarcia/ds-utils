@@ -99,12 +99,10 @@ def _preview_imported_dataframe(
 
     preview_dataframe(
         df=df,
-        header=(
-            f"Preview of imported dataset '{file_path.name}'. "
-            f"Shape: {df.shape[0]} rows and {df.shape[1]} columns"
-        ),
-        header_color=None,
+        header=f"Preview of imported dataset '{file_path.name}'.",
+        theme_color=None,
         header_align=Alignment.LEFT,
+        footer=f"<b>Shape:</b> {df.shape[0]} rows and {df.shape[1]} columns",
         rows=5,
     )
 

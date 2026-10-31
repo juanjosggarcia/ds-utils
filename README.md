@@ -87,6 +87,7 @@ Disponible a través de la fachada pública `ds_utils.preprocessing.preprocessin
   * Utilidades de formateo: `print_html_table`, `print_html_list`, `print_html_dict`, `print_html_section`, `print_markdown_table`, `print_markdown_list`, `print_markdown_section`, `print_console_table`, `print_console_list`, `print_console_section`, `print_math_list_expression`, `print_math_expression`, `print_math_section` y `format_time_gap`.
   * `get_class_attributes`: obtiene los atributos de una clase y, opcionalmente, los atributos de instancia, devolviéndolos como una cadena de texto formateada.
   * `get_class_attributes_dict`: obtiene los atributos de una clase y los devuelve en un diccionario estructurado para su procesamiento y reutilización.
+  * `get_df_info`: obtiene un resumen general del DataFrame (dimensiones, columnas, valores no nulos, tipos de datos y uso de memoria), devolviéndolo como una cadena de texto para su visualización o reutilización.
 
 * **Utilidades matemáticas y LaTeX (`ds_utils.eda.math_utilities`)**:
   * `matrix_to_latex`: conversión de arreglos NumPy y vectores 1D a matrices LaTeX (`pmatrix`) con redondeo configurable y eliminación de ceros no significativos.

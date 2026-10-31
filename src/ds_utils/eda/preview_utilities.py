@@ -1,6 +1,7 @@
 from ds_utils.eda.preview_config import (
     Alignment,
     Color,
+    HTML_STYLE
 )
 from ds_utils.preprocessing.preprocessing_config import (
     FEATURES_CONFIG,
@@ -10,12 +11,15 @@ from ds_utils.preprocessing import preprocessing_utilities
 
 import numpy as np
 import pandas as pd
+import re
+import json
+from pandas.tseries.frequencies import to_offset
+from pandas.tseries.offsets import Week, Day, Hour, Minute, Second
 from typing import Literal
 from collections.abc import Iterable
 from html import escape as html_escape
 from tabulate import tabulate
-from pandas.tseries.frequencies import to_offset
-from pandas.tseries.offsets import Week, Day, Hour, Minute, Second
+from io import StringIO
 from IPython.display import display, HTML, Math, Markdown, Latex
 
 # region Aux Class -------------------------------------------------------------
@@ -201,6 +205,31 @@ def get_class_attributes(
 
     return "\n".join(sections)
 
+def get_df_info(df: pd.DataFrame) -> str:
+    """
+    Return a summary of a DataFrame as a string.
+
+    Capture the output of the pandas `info()` method using an in-memory
+    buffer instead of printing it directly to standard output.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The DataFrame to inspect.
+
+    Returns
+    -------
+    str
+        A summary of the DataFrame, including the number of entries,
+        column names, non-null counts, data types, and memory usage.
+    """
+    buffer = StringIO()
+    df.info(buf=buffer)
+
+    info_string = buffer.getvalue()
+
+    return info_string
+
 # endregion Aux Functions ------------------------------------------------------
 
 # region Preview Functions -----------------------------------------------------
@@ -257,11 +286,11 @@ def print_html_table(
         Optional text displayed below the content.
 
     escape_html : bool, default=True
-        Whether to escape HTML markup in ``header`` and ``footer``.
-        If ``True``, HTML characters are escaped and rendered as plain text.
-        If ``False``, the values are inserted directly into the generated
-        HTML and any valid HTML markup is rendered. Disabling this option
-        should only be done for trusted content.
+        Whether to escape HTML markup in the table values, header and footer.
+        If True, HTML characters are escaped and rendered as plain text.
+        If False, HTML markup in the table values, header and footer is
+        rendered directly. Disabling this option should only be done for
+        trusted content.
 
     Raises
     ------
@@ -276,11 +305,6 @@ def print_html_table(
     The function displays the generated HTML directly and returns ``None``.
     """
 
-    # --- LOCAL VISUAL CONFIGURATION ---
-    header_font_size = "18px"
-    text_font_size = "14px"
-    content_margin_top = "8px"
-
     if escape_html:
         header = html_escape(header) if header else header
         footer = html_escape(footer) if footer else footer
@@ -291,7 +315,11 @@ def print_html_table(
 
     elif isinstance(content, pd.DataFrame):
         # Mostrar índice si tiene nombre, pero dejar ocultar cabeceras horizontal
-        table_html = content.to_html(index=show_table_index, header=show_table_headers)
+        table_html = content.to_html(
+            index=show_table_index, 
+            header=show_table_headers,
+            escape=escape_html
+        )
     
     elif isinstance(content, dict):
         is_dict_of_lists = all(
@@ -304,9 +332,16 @@ def print_html_table(
             df = pd.DataFrame(content)
         else:
             # Para clave valor simple asignamos las cabeceras de las columnas
-            df = pd.DataFrame(list(content.items()), columns=["Key", "Value"])
+            df = pd.DataFrame(
+                list(content.items()), 
+                columns=["Key", "Value"]
+            )
 
-        table_html = df.to_html(index=False, header=show_table_headers)
+        table_html = df.to_html(
+            index=False, 
+            header=show_table_headers, 
+            escape=escape_html
+        )
 
     elif isinstance(content, list):
         is_list_of_list = all(
@@ -316,45 +351,26 @@ def print_html_table(
 
         if is_list_of_list:
             df = pd.DataFrame(content)
-            table_html = df.to_html(index=False, header=show_table_headers)
+            table_html = df.to_html(
+                index=False, 
+                header=show_table_headers,
+                escape=escape_html
+            )
         else:
             raise TypeError("Content list should be a list of lists or list of dict")
 
     else:
         raise TypeError("Content must be a pandas DataFrame, dict or list of (lists or dict)")
 
-    # Bloque del titulo
-    if header:
-        html_title = f"""
-            <h2 style='text-align:{header_align.value};
-                    {"color:" + header_color.value + ";" if header_color is not None else ""}
-                    font-size:{header_font_size}; margin:0;'>
-                {header}
-            </h2>
-            <hr style='{"border:1px solid " + header_color.value + ";" if header_color is not None else ""} margin:5px 10px 10px 0;'>
-        """
-    else:
-        html_title = ""
-
-    # Bloque del pie de pagina
-    if footer:
-        html_footer= f"""
-            <div style="font-family:monospace; white-space:pre-wrap; font-size:{text_font_size}; margin-top:{content_margin_top};">{footer}</div>
-        """
-    else:
-        html_footer = ""
-
-    # Bloque completo
-    html = f"""
-    <div style="border:2px solid #444; padding:10px; margin:10px 0; border-radius:5px;">
-        {html_title}
-        <div style="margin-top:{content_margin_top}; font-size:{text_font_size};">
-            {table_html}
-        </div>
-        {html_footer}
-    </div>
-    """
-    display(HTML(html))
+    # Delegar presentación
+    print_html_section(
+        content=table_html,
+        header=header,
+        header_color=header_color,
+        header_align=header_align,
+        footer=footer,
+        escape_html=False # Necesario para interpretar la tabla
+    )
 
 
 def print_html_list(
@@ -396,74 +412,51 @@ def print_html_list(
         Optional text displayed below the content.
 
     escape_html : bool, default=True
-        Whether to escape HTML markup in ``header`` and ``footer``.
+        Whether to escape HTML markup in the list items, header and footer.
         If ``True``, HTML characters are escaped and rendered as plain text.
-        If ``False``, the values are inserted directly into the generated
-        HTML and any valid HTML markup is rendered. Disabling this option
-        should only be done for trusted content.
+        If ``False``, HTML markup in the list items, header and footer is
+        rendered directly. Disabling this option should only be done for
+        trusted content.
 
     Notes
     -----
     The function displays the generated HTML directly and returns ``None``.
     """
 
-    # --- LOCAL VISUAL CONFIGURATION ---
-    header_font_size = "18px"
-    text_font_size = "14px"
-    content_margin_top = "14px"
-
     if escape_html:
         header = html_escape(header) if header else header
         footer = html_escape(footer) if footer else footer
 
     # Convertir lista a HTML
-    list_html = "".join(f"<li>{item}</li>" for item in items)
+    list_html = "".join( 
+        f"<li>{html_escape(item) if escape_html else item}</li>"
+        for item in items 
+    )
 
     if numbered:
         list_tag = (
             f"<ol style='font-family:monospace; "
-            f"white-space:pre-wrap; margin:8px 0 0 0; "
-            f"padding-left:30px; font-size:{text_font_size};'>"
+            f"white-space:pre-wrap; margin:{HTML_STYLE.CONTENT_LIST_MARGIN_TOP} 0 0 0; "
+            f"padding-left:30px; font-size:{HTML_STYLE.TEXT_FONT_SIZE};'>"
             f"{list_html}</ol>"
         )
     else:
         list_tag = (
             f"<ul style='font-family:monospace; "
-            f"white-space:pre-wrap; margin:{content_margin_top} 0 0 0; "
-            f"padding-left:30px; font-size:{text_font_size};'>"
+            f"white-space:pre-wrap; margin:{HTML_STYLE.CONTENT_LIST_MARGIN_TOP} 0 0 0; "
+            f"padding-left:30px; font-size:{HTML_STYLE.TEXT_FONT_SIZE};'>"
             f"{list_html}</ul>"
         )
 
-    # Bloque del título
-    if header:
-        html_title = f"""
-            <h2 style='text-align:{header_align.value};
-                    {"color:" + header_color.value + ";" if header_color is not None else ""}
-                    font-size:{header_font_size}; margin:0;'>
-                {header}
-            </h2>
-            <hr style='{"border:1px solid " + header_color.value + ";" if header_color is not None else ""} margin:5px 10px 10px 0;'>
-        """
-    else:
-        html_title = ""
-
-    # Bloque del pie de pagina
-    if footer:
-        html_footer= f"""
-            <div style="font-family:monospace; white-space:pre-wrap; font-size:{text_font_size}; margin-top:{content_margin_top};">{footer}</div>
-        """
-    else:
-        html_footer = ""
-
-    # Bloque completo
-    html = f"""
-    <div style="border:2px solid #444; padding:10px; margin:10px 0; border-radius:5px;">
-        {html_title}
-        {list_tag}
-        {html_footer}
-    </div>
-    """
-    display(HTML(html))
+    # Delegar presentación
+    print_html_section(
+        content=list_tag,
+        header=header,
+        header_color=header_color,
+        header_align=header_align,
+        footer=footer,
+        escape_html=False
+    )
 
 
 def print_html_dict(
@@ -472,56 +465,112 @@ def print_html_dict(
     header_color: Color | None = None,
     header_align: Alignment = Alignment.LEFT,
     footer: str | None = None,
-    escape_html: bool = True
+    escape_html: bool = True,
+    syntax_highlight: bool = False
 ) -> None:
     """
-    Display a dictionary as a formatted section.
+    Display a dictionary as formatted and syntax-highlighted JSON.
 
-    The dictionary is displayed as two aligned columns, with keys on the
-    left and values on the right.
+    The dictionary is serialized into an indented JSON representation
+    with syntax highlighting for keys, strings, numbers and literals.
+    The result is displayed inside a formatted HTML section.
 
     Parameters
     ----------
     content : dict
-        Dictionary containing the key-value pairs to display.
-    
+        Dictionary to display. Nested dictionaries and lists are supported.
+
     header : str or None, default=None
-        Optional section title displayed above the content.
+        Optional section title.
 
     header_color : Color or None, default=None
-        Color used for the title and bottom border. If ``None``, the title
-        uses the default text color and the bottom border inherits the
-        current text color.
+        Color used for the title and bottom border.
 
     header_align : Alignment, default=Alignment.LEFT
         Horizontal alignment of the section header.
 
     footer : str or None, default=None
-        Optional text displayed below the content.
+        Optional text displayed below the JSON content.
 
     escape_html : bool, default=True
-        Whether to escape HTML markup in ``header``, ``content`` and ``footer``.
-        If ``True``, HTML characters are escaped and rendered as plain text.
-        If ``False``, the values are inserted directly into the generated
-        HTML and any valid HTML markup is rendered. Disabling this option
-        should only be done for trusted content.
+        Whether to escape HTML markup in the header, content and footer.
+        If True, HTML markup in the values is displayed as plain text.
+        If False, HTML markup in the values is rendered directly.
+        Disabling this option should only be done for trusted content.
+
+    syntax_highlight : bool, default=True
+        Whether to apply JSON syntax highlighting.
+        If True, keys, strings, numbers and literals (true, false and null)
+        are displayed using different colors.
+        If False, the JSON is displayed without syntax highlighting.
+
+    Raises
+    ------
+    TypeError
+        If content is not a dictionary.
+
+    Notes
+    -----
+    Objects not natively supported by JSON are converted to strings.
+
+    The function uses inline HTML styles for syntax highlighting and
+    delegates the section presentation to print_html_section.
+
+    The function displays the generated HTML directly and returns None.
     """
 
     if not isinstance(content, dict):
         raise TypeError("Content must be a dict")
-    
-    # Convertimos todos los valores a string
-    content_str = {k: str(v) if not isinstance(v, str) else v for k, v in content.items()}
 
-    content_text = pd.Series(content_str).to_string()
+    # Da formato visual al diccionario usando json
+    content_json = json.dumps(
+        content,
+        indent=4,
+        ensure_ascii=False,
+        default=str
+    )
 
+    if escape_html:
+        header = html_escape(header) if header else header
+        footer = html_escape(footer) if footer else footer
+
+
+    if syntax_highlight:
+        # --- Resaltado de sintaxis JSON sin librerías externas  ---
+        def colorize(match):
+            value = match.group()
+
+            if match.group(1):       # Keys
+                color = "#569CD6"
+            elif match.group(2):     # Strings
+                color = "#CE9178"
+            elif match.group(3):     # Boolean and null
+                color = "#C586C0"
+            else:                    # Numbers
+                color = "#B5CEA8"
+
+            if escape_html:
+                value = html_escape(value)
+
+            return f'<span style="color:{color}">{value}</span>'
+        
+        # Expresión regular para separar las partes de un json
+        pattern = r'("(?:\\.|[^"\\])*")(?=\s*:)|("(?:\\.|[^"\\])*")|\b(true|false|null)\b|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b'
+
+        content_html = re.sub(pattern, colorize, content_json)
+
+    else:
+        content_html = html_escape(content_json) if escape_html else content_json
+
+
+    # Delegar presentación
     print_html_section(
-        header = header, 
-        content = content_text,
-        header_color = header_color,
-        header_align = header_align,
-        footer = footer,
-        escape_html = escape_html
+        content=content_html,
+        header=header,
+        header_color=header_color,
+        header_align=header_align,
+        footer=footer,
+        escape_html=False
     )
 
 
@@ -574,11 +623,6 @@ def print_html_section(
     The function displays the generated HTML directly and returns ``None``.
     """
 
-    # --- LOCAL VISUAL CONFIGURATION ---
-    header_font_size = "18px"
-    text_font_size = "14px"
-    content_margin_top = "14px"
-
     if escape_html:
         header = html_escape(header) if header else header
         content = html_escape(content)
@@ -587,30 +631,52 @@ def print_html_section(
     # Bloque del título
     if header:
         html_title = f"""
-            <h2 style='text-align:{header_align.value};
-                    {"color:" + header_color.value + ";" if header_color is not None else ""}
-                    font-size:{header_font_size}; margin:0;'>
-                {header}
-            </h2>
-            <hr style='{"border:1px solid " + header_color.value + ";" if header_color is not None else ""} margin:5px 10px 10px 0;'>
+            <h2 style='
+                text-align:{header_align.value};
+                {"color:" + header_color.value + ";" if header_color is not None else ""}
+                font-size:{HTML_STYLE.HEADER_FONT_SIZE}; 
+                margin:0;
+            '>{header}</h2>
+            <hr style='
+                {"border:1px solid " + header_color.value + ";" if header_color is not None else ""} 
+                margin:5px 10px 10px 0;
+            '>
         """
     else:
         html_title = ""
 
-    # Bloque del pie de pagina
+    # Bloque del pie de pagina (conservando los espacios con 'pre-wrap')
     if footer:
         html_footer= f"""
-            <div style="font-family:monospace; white-space:pre-wrap; 
-                    font-size:{text_font_size}; margin-top:{content_margin_top};">{footer}</div>
+            <div style="
+                font-family:monospace; 
+                white-space:pre-wrap; 
+                font-size:{HTML_STYLE.TEXT_FONT_SIZE}; 
+                margin-top:{HTML_STYLE.FOOTER_MARGIN_TOP};
+            ">{footer}</div>
         """
     else:
         html_footer = ""
 
-    # Bloque completo
+    # Bloque completo (conservando los espacios de content con 'pre-wrap')
     html = f"""
-    <div style="border:2px solid #444; padding:10px; margin:10px 0; border-radius:5px;">
+    <div style="
+        width: 100%;
+        box-sizing: border-box;
+        border: 2px solid #444;
+        padding: 10px;
+        margin: 10px 0;
+        border-radius: 5px;
+    ">
         {html_title}
-        <div style="font-family:monospace; white-space:pre-wrap; font-size:{text_font_size}; margin-top:{content_margin_top};">{content}</div>
+        <div style="
+            width: 100%;
+            overflow-x: auto;
+            box-sizing: border-box;
+            white-space:pre-wrap;
+            font-size: {HTML_STYLE.TEXT_FONT_SIZE};
+            margin-top: {HTML_STYLE.CONTENT_MARGIN_TOP};
+        ">{content}</div>
         {html_footer}
     </div>
     """
@@ -1486,9 +1552,12 @@ def print_math_section(
 def preview_dataframe(
     df: pd.DataFrame, 
     header: str | None = None, 
-    header_color: Color | None = None,
+    theme_color: Color | None = None,
     header_align: Alignment = Alignment.LEFT,
+    footer: str | None = None,
     rows: int = 5,
+    mode: Literal["head", "tail", "sample"] = "head",
+    random_state: int | None = 42,
 ) -> None:
     """
     Display a styled preview of a DataFrame with a formatted title.
@@ -1505,35 +1574,78 @@ def preview_dataframe(
     header : str or None, default=None
         Optional title displayed above the DataFrame.
 
-    header_color : Color or None, default=None
-        Color used for the title and bottom border. If ``None``, the title
-        uses the default text color and the bottom border inherits the
-        current text color.
+    theme_color : Color or None, default=None
+        Main accent color used for the title, alternating table rows
+        and footer. If ``None``, default notebook colors are used.
 
     header_align : Alignment, default=Alignment.LEFT
         Horizontal alignment of the title.
 
+    footer : str or None, default=None
+        Optional note displayed below the DataFrame.
+
     rows : int, default=5
         Number of rows to display.
 
+    mode : Literal, default="head"
+        DataFrame visualization mode:
+        - "head": First rows.
+        - "tail": Last rows.
+        - "sample": Random rows.
+
+    random_state : int or None, default=42
+        Random seed used in sample mode.
+        Use None for a different sample on each execution.
+
     Notes
     -----
-    Only the first ``rows`` rows of the DataFrame are displayed. The
-    resulting table is rendered using pandas ``Styler`` and is intended
+    The resulting table is rendered using pandas ``Styler`` and is intended
     for interactive inspection in Jupyter notebooks.
     """
+
+    # --- VALIDATION ---
+    valid_modes = ("head", "tail", "sample")
+
+    if mode not in valid_modes:
+        raise ValueError(f"Invalid mode '{mode}'. Choose from: {valid_modes}")
+
+    if rows < 1:
+        raise ValueError("rows must be greater than 0.")
+
+    # --- DATA SELECTION ---
+    if mode == "head":
+        preview_df = df.head(rows)
+
+    elif mode == "tail":
+        preview_df = df.tail(rows)
+
+    elif mode == "sample":
+        preview_df = df.sample(
+            n=min(rows, len(df)),
+            random_state=random_state
+        )
 
     # --- LOCAL VISUAL CONFIGURATION ---
     header_font_size = "24px"
 
-    styled_df = df.head(rows).style
+    styled_df = preview_df.style
 
+    # --- TABLE STYLE
+    if theme_color:
+        styled_df.set_table_styles([
+            {
+                "selector": "tbody tr:nth-child(even)",
+                "props": [("background-color", f"{theme_color.value}40")] # Mete transparencia al color en HEX (80 = 50%; 4D = 30%; 33 = 20%)
+            }
+        ])
+
+    # --- HEADER ---
     if header is not None:
         caption_style = f"""
             <h2 style='text-align:{header_align.value};
-                    {"color:" + header_color.value + ";" if header_color is not None else ""}
+                    {"color:" + theme_color.value + ";" if theme_color is not None else ""}
                     font-size:{header_font_size};
-                    border-bottom: 2px solid {header_color.value if header_color is not None else "currentColor"};
+                    border-bottom: 2px solid {theme_color.value if theme_color is not None else "currentColor"};
                     padding-bottom: 5px;'>
                 {header}
             </h2>
@@ -1542,7 +1654,33 @@ def preview_dataframe(
         styled_df = styled_df.set_caption(caption_style) # Necesario para generar/renderizar HTML en pandas
 
 
-    display(styled_df)
+    # --- FOOTER ---
+    footer_html = ""
+
+    if footer is not None:
+        footer_html = f"""
+            <div style='
+                margin-top: 20px;
+                padding: 10px 14px;
+                border-left: 4px solid {
+                    theme_color.value if theme_color is not None else "currentColor"
+                };
+                background-color: {theme_color.value + "14" if theme_color is not None else "#C0C0C014"};
+                border-radius: 4px;
+                font-size: 13px;
+                line-height: 1.5;
+            '>
+                {footer}
+            </div>
+        """
+
+    # --- FINAL RENDER ---
+    display(HTML(f"""
+        <div style='width: fit-content; max-width: 100%;'>
+            {styled_df.to_html()}
+            {footer_html}
+        </div>
+    """))
 
 
 

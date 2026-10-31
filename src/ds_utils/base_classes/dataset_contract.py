@@ -42,23 +42,19 @@ class DatasetContract(ABC):
         super().__init_subclass__(**kwargs)
 
         if "DF_NAME" not in cls.__dict__:
-            raise TypeError(
-                f"{cls.__name__} must define DF_NAME"
-            )
+            raise TypeError(f"{cls.__name__} must define DF_NAME")
 
         if "REQUIRED_COLUMNS" not in cls.__dict__:
-            raise TypeError(
-                f"{cls.__name__} must define REQUIRED_COLUMNS"
-            )
+            raise TypeError(f"{cls.__name__} must define REQUIRED_COLUMNS")
+
+        cls.validate_contract()
 
     # endregion Contract Definition --------------------------------------------
 
     # region Contract Initialization -------------------------------------------
 
-    def __post_init__(self):
-        self.validate_contract()
-    
-    def validate_contract(self) -> None:
+    @classmethod
+    def validate_contract(cls) -> None:
         """
         Validate the contract definition.
 
@@ -71,11 +67,12 @@ class DatasetContract(ABC):
 
     # region Contract Functions ------------------------------------------------
 
-    def add_attribute(self, name: str, value: object) -> None:
+    @classmethod
+    def add_attribute(cls, name: str, value: object) -> None:
         """
         Add a new attribute dynamically to the contract class.
 
-        The attribute is added to the contract class itself, making it
+        The attribute is added to the contract class itcls, making it
         available to all instances that do not override the attribute.
 
         This method does not update other contract definitions, such as
@@ -88,13 +85,14 @@ class DatasetContract(ABC):
         value : object
             Value to assign to the new attribute.
         """
-        setattr(type(self), name, value)
+        setattr(cls, name, value)
 
-    def update_attribute(self, name: str, value: object) -> None:
+    @classmethod
+    def update_attribute(cls, name: str, value: object) -> None:
         """
         Update an existing class attribute dynamically.
 
-        The attribute is updated on the contract class itself, so the change
+        The attribute is updated on the contract class itcls, so the change
         is visible to all instances that do not override the attribute.
 
         This method does not update other contract definitions, such as
@@ -112,7 +110,6 @@ class DatasetContract(ABC):
         AttributeError
             If the specified attribute does not exist on the contract class.
         """
-        cls = type(self)
 
         if not hasattr(cls, name):
             raise AttributeError(
@@ -121,11 +118,12 @@ class DatasetContract(ABC):
 
         setattr(cls, name, value)
 
-    def delete_attribute(self, name: str) -> None:
+    @classmethod
+    def delete_attribute(cls, name: str) -> None:
         """
         Delete an attribute dynamically from the contract class.
 
-        The attribute is removed from the contract class itself. This change
+        The attribute is removed from the contract class itcls. This change
         affects all instances that rely on the class attribute, but does not
         remove instance-level attributes or attributes defined in parent
         classes.
@@ -144,7 +142,6 @@ class DatasetContract(ABC):
             If the specified attribute does not exist directly on the
             contract class.
         """
-        cls = type(self)
 
         if name not in cls.__dict__:
             raise AttributeError(
@@ -158,7 +155,8 @@ class DatasetContract(ABC):
 
     # region Dataset Application -----------------------------------------------
 
-    def apply(self, df: pd.DataFrame) -> pd.DataFrame:
+    @classmethod
+    def apply(cls, df: pd.DataFrame) -> pd.DataFrame:
         """
         Apply the contract to a DataFrame.
 
@@ -176,11 +174,12 @@ class DatasetContract(ABC):
             Dataset validated and normalized according to the contract.
         """
 
-        self.validate_dataset(df)
-        df = self.normalize_dataset(df)
+        cls.validate_dataset(df)
+        df = cls.normalize_dataset(df)
         return df
 
-    def validate_dataset(self, df: pd.DataFrame) -> None:
+    @classmethod
+    def validate_dataset(cls, df: pd.DataFrame) -> None:
         """
         Validate the input dataset against the contract.
 
@@ -193,9 +192,10 @@ class DatasetContract(ABC):
             Dataset to validate.
         """
 
-        self._validate_required_columns(df)
+        cls._validate_required_columns(df)
 
-    def normalize_dataset(self, df: pd.DataFrame) -> pd.DataFrame:
+    @classmethod
+    def normalize_dataset(cls, df: pd.DataFrame) -> pd.DataFrame:
         """
         Normalize the input dataset according to the contract.
 
@@ -216,8 +216,8 @@ class DatasetContract(ABC):
         
         return df
 
-
-    def _validate_required_columns(self, df: pd.DataFrame):
+    @classmethod
+    def _validate_required_columns(cls, df: pd.DataFrame):
         """
         Validate that all required columns are present in the input dataset.
 
@@ -239,7 +239,7 @@ class DatasetContract(ABC):
 
         missing_cols = [
             col
-            for col in self.REQUIRED_COLUMNS
+            for col in cls.REQUIRED_COLUMNS
             if col not in df.columns
         ]
         if missing_cols:
