@@ -1,9 +1,17 @@
 """Unit tests for the ds_utils.preprocessing module."""
 
+from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import pytest
 
+from ds_utils.preprocessing._preprocessing_features import (
+    convert_to_datetime,
+    extract_day_features,
+    extract_hour_features,
+    extract_month_features,
+    extract_weekday_features,
+)
 from ds_utils.preprocessing.preprocessing_utilities import (
     convert_timestamp,
     convert_timestamps_vectorized,
@@ -451,11 +459,157 @@ class TestPreprocessingRemoves:
 
 
 # ==============================================================================
-# 5. Tests for Features
+# 5. Tests for Features (_preprocessing_features)
 # ==============================================================================
 class TestPreprocessingFeatures:
     """Tests for feature generation and resampling in preprocessing."""
 
+    # --- Tests for convert_to_datetime ---
+    def test_convert_to_datetime_utc_true(self):
+        s = pd.Series(["2023-01-01 10:00:00", "2023-01-02 12:00:00"], name="ts")
+        res = convert_to_datetime(s, utc=True)
+        assert str(res.dtype).startswith("datetime64[ns, UTC]")
+        assert res.iloc[0] == pd.Timestamp("2023-01-01 10:00:00", tz="UTC")
+
+    def test_convert_to_datetime_utc_false(self):
+        s = pd.Series(["2023-01-01 10:00:00", "2023-01-02 12:00:00"], name="ts")
+        res = convert_to_datetime(s, utc=False)
+        assert str(res.dtype).startswith("datetime64[ns]")
+        assert res.iloc[0] == pd.Timestamp("2023-01-01 10:00:00")
+
+    def test_convert_to_datetime_unix_epoch(self):
+        s = pd.Series([1672567200, 1672660800], name="epoch")
+        res = convert_to_datetime(s, utc=True)
+        assert str(res.dtype).startswith("datetime64[ns, UTC]")
+        assert res.iloc[0] == pd.Timestamp("2023-01-01 10:00:00", tz="UTC")
+
+    def test_convert_to_datetime_type_error(self):
+        with patch("ds_utils.preprocessing._preprocessing_features.convert_timestamps_vectorized", return_value=pd.Series(["not_datetime"], name="bad_ts")):
+            with pytest.raises(TypeError, match="Series 'bad_ts' could not be converted to datetime."):
+                convert_to_datetime(pd.Series(["x"], name="bad_ts"))
+
+    # --- Tests for extract_hour_features ---
+    def test_extract_hour_features_linear(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-01 00:00:00", "2023-01-01 06:00:00", "2023-01-01 12:00:00", "2023-01-01 23:00:00"]))
+        res = extract_hour_features(dt_s, linear=True, cyclic=False)
+        assert list(res.columns) == ["hour"]
+        assert res["hour"].tolist() == [0, 6, 12, 23]
+
+    def test_extract_hour_features_cyclic(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-01 00:00:00", "2023-01-01 06:00:00", "2023-01-01 12:00:00"]))
+        res = extract_hour_features(dt_s, linear=False, cyclic=True)
+        assert list(res.columns) == ["hour_sin", "hour_cos"]
+        # Hour 0: sin(0) = 0, cos(0) = 1
+        assert np.isclose(res["hour_sin"].iloc[0], 0.0)
+        assert np.isclose(res["hour_cos"].iloc[0], 1.0)
+        # Hour 6: sin(pi/2) = 1, cos(pi/2) = 0
+        assert np.isclose(res["hour_sin"].iloc[1], 1.0)
+        assert np.isclose(res["hour_cos"].iloc[1], 0.0)
+
+    def test_extract_hour_features_both(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-01 10:00:00"]))
+        res = extract_hour_features(dt_s, linear=True, cyclic=True)
+        assert list(res.columns) == ["hour", "hour_sin", "hour_cos"]
+        assert res["hour"].iloc[0] == 10
+
+    def test_extract_hour_features_none(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-01 10:00:00"]))
+        res = extract_hour_features(dt_s, linear=False, cyclic=False)
+        assert res.empty
+        assert len(res) == len(dt_s)
+
+    # --- Tests for extract_weekday_features ---
+    def test_extract_weekday_features_number(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-02", "2023-01-08"]))  # Monday (0) and Sunday (6)
+        res = extract_weekday_features(dt_s, linear="number", cyclic=False)
+        assert list(res.columns) == ["weekday"]
+        assert res["weekday"].tolist() == [0, 6]
+
+    def test_extract_weekday_features_text(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-02", "2023-01-08"]))  # Monday and Sunday
+        res = extract_weekday_features(dt_s, linear="text", cyclic=False)
+        assert list(res.columns) == ["weekday_text"]
+        assert list(res["weekday_text"]) == ["Monday", "Sunday"]
+        assert isinstance(res["weekday_text"].dtype, pd.CategoricalDtype)
+
+    def test_extract_weekday_features_both(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-02", "2023-01-08"]))
+        res = extract_weekday_features(dt_s, linear="both", cyclic=False)
+        assert list(res.columns) == ["weekday", "weekday_text"]
+        assert res["weekday"].tolist() == [0, 6]
+        assert list(res["weekday_text"]) == ["Monday", "Sunday"]
+
+    def test_extract_weekday_features_cyclic(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-02"]))  # Monday (weekday 0)
+        res = extract_weekday_features(dt_s, linear=None, cyclic=True)
+        assert list(res.columns) == ["week_sin", "week_cos"]
+        assert np.isclose(res["week_sin"].iloc[0], 0.0)
+        assert np.isclose(res["week_cos"].iloc[0], 1.0)
+
+    def test_extract_weekday_features_invalid_linear_raises(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-02"]))
+        with pytest.raises(ValueError, match="Invalid linear value 'invalid'"):
+            extract_weekday_features(dt_s, linear="invalid")  # type: ignore
+
+    def test_extract_weekday_features_none(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-02"]))
+        res = extract_weekday_features(dt_s, linear=None, cyclic=False)
+        assert res.empty
+        assert len(res) == len(dt_s)
+
+    # --- Tests for extract_month_features ---
+    def test_extract_month_features_number(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-15", "2023-12-15"]))  # Jan (1) and Dec (12)
+        res = extract_month_features(dt_s, linear="number", cyclic=False)
+        assert list(res.columns) == ["month"]
+        assert res["month"].tolist() == [1, 12]
+
+    def test_extract_month_features_text(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-15", "2023-12-15"]))
+        res = extract_month_features(dt_s, linear="text", cyclic=False)
+        assert list(res.columns) == ["month_text"]
+        assert list(res["month_text"]) == ["January", "December"]
+        assert isinstance(res["month_text"].dtype, pd.CategoricalDtype)
+
+    def test_extract_month_features_both(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-15", "2023-12-15"]))
+        res = extract_month_features(dt_s, linear="both", cyclic=False)
+        assert list(res.columns) == ["month", "month_text"]
+        assert res["month"].tolist() == [1, 12]
+        assert list(res["month_text"]) == ["January", "December"]
+
+    def test_extract_month_features_cyclic(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-15"]))  # Month 1 -> (1-1)/12 = 0
+        res = extract_month_features(dt_s, linear=None, cyclic=True)
+        assert list(res.columns) == ["month_sin", "month_cos"]
+        assert np.isclose(res["month_sin"].iloc[0], 0.0)
+        assert np.isclose(res["month_cos"].iloc[0], 1.0)
+
+    def test_extract_month_features_invalid_linear_raises(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-15"]))
+        with pytest.raises(ValueError, match="Invalid linear value 'invalid'"):
+            extract_month_features(dt_s, linear="invalid")  # type: ignore
+
+    def test_extract_month_features_none(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-15"]))
+        res = extract_month_features(dt_s, linear=None, cyclic=False)
+        assert res.empty
+        assert len(res) == len(dt_s)
+
+    # --- Tests for extract_day_features ---
+    def test_extract_day_features_linear_true(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-01", "2023-01-15", "2023-01-31"]))
+        res = extract_day_features(dt_s, linear=True)
+        assert list(res.columns) == ["day"]
+        assert res["day"].tolist() == [1, 15, 31]
+
+    def test_extract_day_features_linear_false(self):
+        dt_s = pd.Series(pd.to_datetime(["2023-01-01"]))
+        res = extract_day_features(dt_s, linear=False)
+        assert res.empty
+        assert len(res) == len(dt_s)
+
+    # --- Tests for prepare_time_features ---
     def test_prepare_time_features(self):
         df = pd.DataFrame({
             "time": ["2023-01-01 14:30:00", "2023-01-02 08:15:00"],
@@ -484,6 +638,35 @@ class TestPreprocessingFeatures:
         with pytest.raises(ValueError, match="Invalid week_linear"):
             prepare_time_features(df, col_time="time", weekday_linear="invalid")  # type: ignore
 
+    def test_prepare_time_features_missing_column_raises_key_error(self):
+        df = pd.DataFrame({"other": [1, 2]})
+        with pytest.raises(KeyError, match="Column 'time' does not exist in DataFrame."):
+            prepare_time_features(df, col_time="time")
+
+    def test_prepare_time_features_reorders_col_time_first(self):
+        df = pd.DataFrame({
+            "feature_a": [1, 2],
+            "time": ["2023-01-01 10:00:00", "2023-01-01 11:00:00"],
+            "feature_b": [10, 20],
+        })
+        res = prepare_time_features(df, col_time="time")
+        assert list(res.columns) == ["time", "feature_a", "feature_b"]
+        assert str(res["time"].dtype).startswith("datetime64[ns, UTC]")
+
+    def test_prepare_time_features_minimal_conversion(self):
+        df = pd.DataFrame({"time": ["2023-01-01 10:00:00"], "val": [1]})
+        res = prepare_time_features(
+            df,
+            col_time="time",
+            hour_linear=False,
+            hour_cyclic=False,
+            weekday_linear=None,
+            weekday_cyclic=False,
+        )
+        assert list(res.columns) == ["time", "val"]
+        assert str(res["time"].dtype).startswith("datetime64[ns, UTC]")
+
+    # --- Tests for resample_time ---
     def test_resample_time_round(self):
         # 10:01 and 10:06 round to 10:00 and 10:05
         df = pd.DataFrame({
@@ -511,6 +694,44 @@ class TestPreprocessingFeatures:
         })
         with pytest.raises(ValueError, match="contains duplicate timestamps"):
             resample_time(df, col_time="time", freq="5min")
+
+    def test_resample_time_invalid_alignment_raises(self):
+        df = pd.DataFrame({"time": ["2023-01-01 10:00:00"], "val": [1]})
+        with pytest.raises(ValueError, match="alignment must be 'preserve' or 'round'"):
+            resample_time(df, col_time="time", freq="5min", alignment="invalid")  # type: ignore
+
+    def test_resample_time_invalid_fill_method_raises(self):
+        df = pd.DataFrame({"time": ["2023-01-01 10:00:00"], "val": [1]})
+        with pytest.raises(ValueError, match="fill_method must be 'ffill', 'bfill' or None"):
+            resample_time(df, col_time="time", freq="5min", fill_method="invalid")  # type: ignore
+
+    def test_resample_time_invalid_freq_raises(self):
+        df = pd.DataFrame({"time": ["2023-01-01 10:00:00"], "val": [1]})
+        with pytest.raises(ValueError, match="Invalid freq"):
+            resample_time(df, col_time="time", freq="invalid_freq")
+
+    def test_resample_time_bfill(self):
+        df = pd.DataFrame({
+            "time": ["2023-01-01 10:00:00", "2023-01-01 10:20:00"],
+            "val": [1.0, 5.0],
+        })
+        res = resample_time(df, col_time="time", freq="5min", alignment="round", fill_method="bfill", fill_limit=2)
+        assert len(res) == 5
+        # 10:10 and 10:15 backfilled from 10:20
+        assert res["val"].iloc[3] == 5.0
+        assert res["val"].iloc[2] == 5.0
+        # 10:05 exceeds fill_limit=2 backwards from 10:20
+        assert pd.isna(res["val"].iloc[1])
+
+    def test_resample_time_none_fill(self):
+        df = pd.DataFrame({
+            "time": ["2023-01-01 10:00:00", "2023-01-01 10:15:00"],
+            "val": [1.0, 4.0],
+        })
+        res = resample_time(df, col_time="time", freq="5min", fill_method=None)
+        assert len(res) == 4
+        assert pd.isna(res["val"].iloc[1])
+        assert pd.isna(res["val"].iloc[2])
 
 
 # ==============================================================================

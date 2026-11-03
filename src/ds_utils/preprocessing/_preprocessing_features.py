@@ -19,11 +19,236 @@ from ds_utils.preprocessing._preprocessing_others import convert_timestamps_vect
 
 # region Features Functions ----------------------------------------------------
 
+def convert_to_datetime(
+    series: pd.Series,
+    utc: bool = True
+) -> pd.Series:
+    """
+    Convert a pandas Series into datetime format.
+
+    Parameters
+    ----------
+    series : pd.Series
+        Input timestamp series.
+
+    utc : bool, default=True
+        Whether to convert timestamps to UTC.
+
+    Returns
+    -------
+    pd.Series
+        Converted datetime series.
+    """
+
+    result = convert_timestamps_vectorized(series, utc=utc)
+
+    if not pd.api.types.is_datetime64_any_dtype(result):
+        raise TypeError(
+            f"Series '{series.name}' could not be converted to datetime."
+        )
+
+    return result
+
+
+def extract_hour_features(
+    series: pd.Series,
+    linear: bool = False,
+    cyclic: bool = False
+) -> pd.DataFrame:
+    """
+    Extract hour-based features from a datetime Series.
+
+    Parameters
+    ----------
+    series : pd.Series
+        Datetime series.
+
+    linear : bool, default=False
+        Add hour as an integer (0-23).
+
+    cyclic : bool, default=False
+        Add sine and cosine hour encoding.
+
+    Returns
+    -------
+    pd.DataFrame
+        Extracted hour features.
+    """
+
+    features = pd.DataFrame(index=series.index)
+
+    if linear or cyclic:
+        hour = series.dt.hour
+
+    if linear:
+        features["hour"] = hour
+
+    if cyclic:
+        features["hour_sin"] = np.sin(2 * np.pi * hour / 24)
+        features["hour_cos"] = np.cos(2 * np.pi * hour / 24)
+
+    return features
+
+
+def extract_weekday_features(
+    series: pd.Series,
+    linear: Literal["number", "text", "both"] | None = None,
+    cyclic: bool = False
+) -> pd.DataFrame:
+    """
+    Extract weekday-based features from a datetime Series.
+
+    Parameters
+    ----------
+    series : pd.Series
+        Datetime series.
+
+    linear : {"number", "text", "both"} or None
+        Type of linear weekday feature.
+        Number add weekday as an integer (0-6).
+
+    cyclic : bool, default=False
+        Add sine and cosine weekday encoding.
+
+    Returns
+    -------
+    pd.DataFrame
+        Extracted weekday features.
+    """
+
+    valid_values = [None, "number", "text", "both"]
+
+    if linear not in valid_values:
+        raise ValueError(
+            f"Invalid linear value '{linear}'. Allowed values: {valid_values}"
+        )
+
+    features = pd.DataFrame(index=series.index)
+
+    if linear:
+        weekday = series.dt.weekday
+
+        weekday_names = [
+            "Monday", "Tuesday", "Wednesday",
+            "Thursday", "Friday", "Saturday", "Sunday"
+        ]
+
+        if linear in ("number", "both"):
+            features["weekday"] = weekday
+
+        if linear in ("text", "both"):
+            features["weekday_text"] = pd.Categorical(
+                series.dt.day_name(),
+                categories=weekday_names,
+                ordered=True
+            )
+
+    if cyclic:
+        weekday = series.dt.weekday
+
+        features["week_sin"] = np.sin(2 * np.pi * weekday / 7)
+        features["week_cos"] = np.cos(2 * np.pi * weekday / 7)
+
+    return features
+
+
+def extract_month_features(
+    series: pd.Series,
+    linear: Literal["number", "text", "both"] | None = None,
+    cyclic: bool = False
+) -> pd.DataFrame:
+    """
+    Extract month-based features from a datetime Series.
+
+    Parameters
+    ----------
+    series : pd.Series
+        Datetime series.
+
+    linear : {"number", "text", "both"} or None
+        Type of linear month feature.
+        Number add month as an integer (1-12).
+
+    cyclic : bool, default=False
+        Add sine and cosine month encoding.
+
+    Returns
+    -------
+    pd.DataFrame
+        Extracted month features.
+    """
+
+    valid_values = [None, "number", "text", "both"]
+
+    if linear not in valid_values:
+        raise ValueError(
+            f"Invalid linear value '{linear}'. Allowed values: {valid_values}"
+        )
+
+    features = pd.DataFrame(index=series.index)
+
+    if linear:
+        month = series.dt.month
+
+        month_names = [
+            "January", "February", "March", "April",
+            "May", "June", "July", "August",
+            "September", "October", "November", "December"
+        ]
+
+        if linear in ("number", "both"):
+            features["month"] = month
+
+        if linear in ("text", "both"):
+            features["month_text"] = pd.Categorical(
+                series.dt.month_name(),
+                categories=month_names,
+                ordered=True
+            )
+
+    if cyclic:
+        month = series.dt.month - 1
+
+        features["month_sin"] = np.sin(2 * np.pi * month / 12)
+        features["month_cos"] = np.cos(2 * np.pi * month / 12)
+
+    return features
+
+
+def extract_day_features(
+    series: pd.Series,
+    linear: bool = True
+) -> pd.DataFrame:
+    """
+    Extract day-of-month features.
+
+    Parameters
+    ----------
+    series : pd.Series
+        Datetime series.
+
+    linear : bool, default=True
+        Add day of month as an integer (1-31).
+
+    Returns
+    -------
+    pd.DataFrame
+        Extracted day features.
+    """
+
+    features = pd.DataFrame(index=series.index)
+
+    if linear:
+        features["day"] = series.dt.day
+
+    return features
+
+
 def prepare_time_features(
-    df: pd.DataFrame, 
-    col_time: str, 
-    hour_linear: bool = False, 
-    hour_cyclic: bool = False, 
+    df: pd.DataFrame,
+    col_time: str,
+    hour_linear: bool = False,
+    hour_cyclic: bool = False,
     weekday_linear: Literal["number", "text", "both"] | None = None,
     weekday_cyclic: bool = False
 ) -> pd.DataFrame:
@@ -76,68 +301,46 @@ def prepare_time_features(
     """
 
     valid_week_linear = [None, "number", "text", "both"]
+
     if weekday_linear not in valid_week_linear:
-        raise ValueError(f"Invalid week_linear '{weekday_linear}'. Allowed values: {valid_week_linear}")
-
-    df = df.copy()
-    
-    # 1. Base conversion (Mandatory)
-    df[col_time] = convert_timestamps_vectorized(df[col_time], utc=True)
-
-    # 1a. Comprobar que todos los valores convertidos son datetime
-    if not pd.api.types.is_datetime64_any_dtype(df[col_time]):
-        raise TypeError(f"La columna '{col_time}' no se pudo convertir a 'datetime'.")
-    
-    # 2. Linear Hour (0-23)
-    if hour_linear or hour_cyclic:
-        df['hour'] = df[col_time].dt.hour
-        
-    # 3. Cyclical Hour (Sin/Cos)
-    if hour_cyclic:
-        df['hour_sin'] = np.sin(2 * np.pi * df['hour'] / 24)
-        df['hour_cos'] = np.cos(2 * np.pi * df['hour'] / 24)
-        # We can drop 'hour' if only cyclic was requested, but usually linear is kept
-        if not hour_linear:
-            df = df.drop(columns=['hour'])
-
-
-    # 4. Linear Weekday (0, 1, ...), (Monday, Tuesday, ...)
-    if weekday_linear:
-        weekday_num = df[col_time].dt.weekday  # 0=Monday .. 6=Sunday
-        weekday_text = pd.Categorical(
-            df[col_time].dt.day_name(),
-            categories=[
-                "Monday", "Tuesday", "Wednesday",
-                "Thursday", "Friday", "Saturday", "Sunday"
-            ],
-            ordered=True
+        raise ValueError(
+            f"Invalid week_linear '{weekday_linear}'. "
+            f"Allowed values: {valid_week_linear}"
         )
 
-        match weekday_linear:
-            case "number":
-                df["weekday"] = weekday_num
+    if col_time not in df.columns:
+        raise KeyError(f"Column '{col_time}' does not exist in DataFrame.")
 
-            case "text":
-                df["weekday_text"] = weekday_text
+    df = df.copy()
 
-            case "both":
-                df["weekday"] = weekday_num
-                df["weekday_text"] = weekday_text
+    # 1. Datetime conversion (Mandatory)
+    df[col_time] = convert_to_datetime(df[col_time], utc=True)
 
-            case _:
-                raise ValueError(f"Invalid week_linear '{weekday_linear}'. Allowed values: {valid_week_linear}")
+    # 2. Hour features
+    if hour_linear or hour_cyclic:
+        hour_features = extract_hour_features(
+            df[col_time],
+            linear=hour_linear,
+            cyclic=hour_cyclic
+        )
 
-    # 5. Cyclical Weekday (Sin/Cos)
-    if weekday_cyclic:
-        # dt.weekday is 0 (Monday) to 6 (Sunday)
-        weekday = df[col_time].dt.weekday
-        df['week_sin'] = np.sin(2 * np.pi * weekday / 7)
-        df['week_cos'] = np.cos(2 * np.pi * weekday / 7)
+        df = pd.concat([df, hour_features], axis=1)
 
-    # 6. Reordenacion para que 'time_col' sea la primera columna
+    # 3. Weekday features
+    if weekday_linear or weekday_cyclic:
+        weekday_features = extract_weekday_features(
+            df[col_time],
+            linear=weekday_linear,
+            cyclic=weekday_cyclic
+        )
+
+        df = pd.concat([df, weekday_features], axis=1)
+
+    # 4. Reorder columns
     df = df[[col_time] + [col for col in df.columns if col != col_time]]
-        
+
     return df
+
 
 
 def resample_time(

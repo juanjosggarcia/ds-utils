@@ -56,6 +56,11 @@ Disponible a través de la fachada pública `ds_utils.preprocessing.preprocessin
   * `count_rows_by_time`: agregación del volumen de filas por períodos temporales configurables (`'D'`, `'ME'`, etc.).
   * `resample_time`: remuestreo regular (`asfreq`) sin agregaciones destructivas, con soporte de redondeo e imputación hacia adelante/atrás.
   * `prepare_time_features`: generación de variables temporales para ML (hora lineal, hora cíclica seno/coseno, día de la semana numérico, textual y cíclico).
+  * `convert_to_datetime`: conversión estricta y validada de una serie temporal a formato `datetime64` (UTC o local naive), con soporte polimórfico para cadenas ISO 8601, epochs numéricos y valores nulos.
+  * `extract_hour_features`: extracción modular de la hora en formato lineal (`0` a `23`) y/o codificación cíclica continua (seno y coseno de periodo 24h) a partir de una serie temporal.
+  * `extract_weekday_features`: extracción del día de la semana en formato numérico (`0` a `6`), textual categórico ordenado (`Monday` a `Sunday`), ambos o representación cíclica continua de periodo 7 días.
+  * `extract_month_features`: extracción de componentes mensuales en formato numérico (`1` a `12`), texto categórico ordenado (`January` a `December`), ambos o codificación cíclica continua anual de periodo 12 meses.
+  * `extract_day_features`: extracción del día del mes en formato entero (`1` a `31`).
 
 * **Limpieza de señales de sensores**:
   * `handle_sensor_noise`: detección y corrección de picos de ruido mediante ventanas de validación y cálculo de derivadas para ML.
