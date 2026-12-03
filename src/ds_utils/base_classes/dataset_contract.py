@@ -3,7 +3,6 @@ from dataclasses import dataclass
 import pandas as pd
 from typing import ClassVar
 
-@dataclass(frozen=True)
 class DatasetContract(ABC):
     """
     Base class that defines the expected schema and validation pipeline
@@ -20,11 +19,12 @@ class DatasetContract(ABC):
     --------
     Define a contract and apply it to a dataset::
 
-        @dataclass(frozen=True)
         class SalesContract(DatasetContract):
+            DF_NAME =  "df_sales
+
             REQUIRED_COLUMNS = ["date", "sales"]
 
-        contract = SalesContract()
+        contract = SalesContract
         validated_df = contract.apply(df)
     """
 

@@ -16,10 +16,7 @@ from ds_utils.base_classes.contract_config import CONTRACT_CONFIG
 
 # region Aux Functions ---------------------------------------------------------
 
-def _get_column_mapping(
-    df: pd.DataFrame,
-    index: str | None = None,
-) -> dict[str, str]:
+def _get_column_mapping(df: pd.DataFrame,) -> dict[str, str]:
     """
     Build a mapping between contract constant names and DataFrame columns.
 
@@ -31,9 +28,6 @@ def _get_column_mapping(
     ----------
     df : pd.DataFrame
         DataFrame whose columns will be mapped.
-
-    index : str or None, default=None
-        Optional column to designate as the dataset index.
 
     Returns
     -------
@@ -53,16 +47,11 @@ def _get_column_mapping(
     The names of generated column constants depend on the naming
     conventions defined in ``CONTRACT_CONFIG``.
     """
-    if index is not None and index not in df.columns:
-        raise ValueError(f"Column '{index}' does not exist in the DataFrame.")
 
     mapping = {}
 
     for col in df.columns:
-        if col == index:
-            constant_name = CONTRACT_CONFIG.INDEX_CONSTANT
-        else:
-            constant_name = f"{CONTRACT_CONFIG.COLUMN_PREFIX}{col.upper()}"
+        constant_name = f"{CONTRACT_CONFIG.COLUMN_PREFIX}{col.upper()}"
 
         if not constant_name.isidentifier() or keyword.iskeyword(constant_name):
             raise ValueError(
@@ -84,6 +73,7 @@ def _get_column_mapping(
 def _generate_base_columns(
     mapping: dict[str, str],
     index: str | None = None,
+    target: str | None = None,
 ) -> list[str]:
     """
     Generate the base dataset columns section for a contract.
@@ -102,6 +92,9 @@ def _generate_base_columns(
         Optional column designated as the dataset index. Its constant is
         generated separately from the raw column constants.
 
+    target : str or None, default=None
+        Optional column designated as the prediction target.
+
     Returns
     -------
     list[str]
@@ -115,20 +108,31 @@ def _generate_base_columns(
     lines = [
         "# region BASE DATASET COLUMNS ----------------------------------------------",
         "",
+        "# --- RAW Columns ---",
     ]
 
-    if index is not None:
+    # Generate original dataset columns
+    for constant_name, col in mapping.items():
+        lines.append(f"{constant_name} = {col!r}")
+
+    # Generate semantic column references
+    if index is not None or target is not None:
+        inverse_mapping = {v: k for k, v in mapping.items()}
+
         lines.extend([
-            "# --- Index ---",
-            f"{CONTRACT_CONFIG.INDEX_CONSTANT} = {index!r}",
             "",
+            "# --- Semantic Columns ---",
         ])
 
-    lines.append("# --- RAW Columns ---")
+        if index is not None:
+            lines.append(
+                f"{CONTRACT_CONFIG.INDEX_CONSTANT} = {inverse_mapping[index]}"
+            )
 
-    for constant_name, col in mapping.items():
-        if col != index:
-            lines.append(f"{constant_name} = {col!r}")
+        if target is not None:
+            lines.append(
+                f"{CONTRACT_CONFIG.TARGET_CONSTANT} = {inverse_mapping[target]}"
+            )
 
     lines.extend([
         "",
@@ -141,6 +145,7 @@ def _generate_base_columns(
 def _generate_column_groups(
     mapping: dict[str, str],
     index: str | None = None,
+    target: str | None = None,
 ) -> list[str]:
     """
     Generate the column groups section for a dataset contract.
@@ -158,6 +163,9 @@ def _generate_column_groups(
     index : str or None, default=None
         Optional column designated as the dataset index.
 
+    target : str or None, default=None
+        Optional column designated as the prediction target.
+
     Returns
     -------
     list[str]
@@ -172,7 +180,7 @@ def _generate_column_groups(
     data_columns = [
         constant_name
         for constant_name, col in mapping.items()
-        if col != index
+        if col not in (index, target)
     ]
 
     lines = [
@@ -190,6 +198,9 @@ def _generate_column_groups(
 
     if index is not None:
         lines.append(f"    {CONTRACT_CONFIG.INDEX_CONSTANT},")
+
+    if target is not None:
+        lines.append(f"    {CONTRACT_CONFIG.TARGET_CONSTANT},")
 
     lines.append(f"    *{CONTRACT_CONFIG.DATA_COLUMNS},")
 
@@ -216,6 +227,7 @@ def generate_contract_definition(
     df: pd.DataFrame,
     df_name: str,
     index: str | None = None,
+    target: str | None = None,
 ) -> None:
     """
     Generate and print the complete column definition block for a contract.
@@ -239,6 +251,10 @@ def generate_contract_definition(
         its constant is generated separately, excluded from DATA_COLUMNS,
         and included in REQUIRED_COLUMNS.
 
+    target : str or None, default=None
+        Optional column to designate as the prediction target. When provided,
+        its constant is generated separately from the raw column constants.
+
     Returns
     -------
     None
@@ -256,15 +272,15 @@ def generate_contract_definition(
     The generated constants and column group names follow the naming
     conventions defined in ``CONTRACT_CONFIG``.
     """
-    mapping = _get_column_mapping(df, index)
+    mapping = _get_column_mapping(df)
 
     lines = [
         "# --- Dataset Identification ---",
         f'{CONTRACT_CONFIG.DF_NAME} = "{df_name}"',
         "",
-        *_generate_base_columns(mapping, index),
+        *_generate_base_columns(mapping, index, target),
         "",
-        *_generate_column_groups(mapping, index),
+        *_generate_column_groups(mapping, index, target),
     ]
 
     print("\n".join(lines))
@@ -277,6 +293,7 @@ def create_contract_from_dataframe(
     df_name: str,
     class_name: str = "DataFrameContract",
     index: str | None = None,
+    target: str | None = None,
 ) -> DatasetContract:
     """
     Create a DatasetContract instance dynamically from a DataFrame.
@@ -299,6 +316,9 @@ def create_contract_from_dataframe(
 
     index : str or None, default=None
         Optional column to designate as the dataset index.
+
+    target : str or None, default=None
+        Optional column to designate as the prediction target.
 
     Returns
     -------
@@ -331,7 +351,13 @@ def create_contract_from_dataframe(
     if not class_name.isidentifier() or keyword.iskeyword(class_name):
         raise ValueError(f"'{class_name}' is not a valid Python class name.")
 
-    mapping = _get_column_mapping(df, index)
+    for column in (index, target):
+        if column is not None and column not in df.columns:
+            raise ValueError(
+                f"Column '{column}' does not exist in the DataFrame."
+            )
+
+    mapping = _get_column_mapping(df)
 
     attributes = {
         "__module__": __name__,
@@ -339,6 +365,20 @@ def create_contract_from_dataframe(
         f"{CONTRACT_CONFIG.REQUIRED_COLUMNS}": list(df.columns),
         **mapping,
     }
+
+    # Generate semantic column references
+    if index is not None or target is not None:
+        inverse_mapping = {v: k for k, v in mapping.items()}
+
+        if index is not None:
+            attributes[CONTRACT_CONFIG.INDEX_CONSTANT] = attributes[
+                inverse_mapping[index]
+            ]
+
+        if target is not None:
+            attributes[CONTRACT_CONFIG.TARGET_CONSTANT] = attributes[
+                inverse_mapping[target]
+            ]
 
     contract_class = dataclass(frozen=True)(
         type(class_name, (DatasetContract,), attributes)

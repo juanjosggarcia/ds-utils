@@ -13,17 +13,258 @@ from numpy.typing import ArrayLike
 
 # region Aux Functions ---------------------------------------------------------
 
+def _process_object_string_column(
+    col_data: pd.Series,
+    col_name: str,
+    bool_as_int: bool,
+    bool_null_as_false: bool,
+    numeric_null_as_zero: bool,
+    categorical_strategy: Literal["category", "label", "onehot", "drop"],
+    max_onehot_categories: int | None
+) -> pd.Series | pd.DataFrame | None:
+    """
+    Infer and convert the data type of an Object/String column.
+
+    The function inspects textual values to identify boolean-like,
+    numeric or categorical data and converts the column accordingly.
+
+    Processing order
+    ----------------
+    1. Normalize textual values and missing-value representations.
+    2. Detect boolean-like values and convert them to bool or int.
+    3. Attempt strict numeric conversion.
+    4. Process remaining values as categorical data according to
+       ``categorical_strategy``.
+
+    Boolean detection accepts the following values:
+        - True:  "true", "1", "1.0"
+        - False: "false", "0", "0.0"
+
+    The following textual representations are treated as missing values:
+        "na", "n/a", "nan", "nat", "none", "null", "".
+
+    Missing values in detected boolean columns are replaced with
+    ``BOOL_DEFAULT_VALUE`` if ``bool_null_as_false`` is ``True``.
+
+    Parameters
+    ----------
+    col_data : pd.Series
+        Input column containing Object or String values.
+
+    col_name : str
+        Original column name. Used as prefix when applying
+        One-Hot Encoding.
+
+    bool_as_int : bool
+        Whether detected boolean values should be represented as
+        integers (0/1) instead of bool.
+
+    bool_null_as_false : bool
+        Whether missing values in boolean columns should be replaced
+        with False (or 0 when ``bool_as_int=True``).
+
+        - ``True``:
+        Replace missing values with False or 0.
+
+        - ``False``:
+        Preserve missing values using Pandas nullable dtypes:
+        ``boolean`` when ``bool_as_int=False`` or ``Int64`` when
+        ``bool_as_int=True``.
+
+    numeric_null_as_zero : bool
+        Whether missing values in numeric columns should be replaced
+        with ``0``.
+
+        This applies to both native numeric columns and numeric values
+        inferred from Object/String columns.
+
+        - ``True``:
+        Replace missing numeric values with ``0``.
+
+        - ``False``:
+        Preserve missing numeric values using the appropriate
+        Pandas nullable dtype when applicable.
+
+    categorical_strategy : {"category", "label", "onehot", "drop"}
+        Strategy used when the column contains categorical values.
+
+        - ``"category"``:
+          Convert the column to pandas ``category`` dtype.
+
+        - ``"label"``:
+          Encode categories as integer labels. Missing values are
+          represented by -1.
+
+        - ``"onehot"``:
+          Generate one binary column per category using
+          ``pd.get_dummies()``.
+
+        - ``"drop"``:
+          Discard the column.
+
+    max_onehot_categories : int or None
+        Maximum number of unique categories allowed when applying
+        One-Hot Encoding.
+
+        If a column exceeds this limit, it is returned unchanged.
+
+        Set to None to disable the limit.
+
+    Returns
+    -------
+    pd.Series, pd.DataFrame or None
+        Transformed column.
+
+        - ``pd.Series`` for boolean, numeric, category and label
+          transformations.
+        - ``pd.DataFrame`` for One-Hot Encoding.
+        - ``None`` when ``categorical_strategy="drop"``.
+
+    Notes
+    -----
+    Numeric conversion is strict: if any non-null value cannot be
+    interpreted as numeric, the column is treated as categorical.
+
+    One-Hot Encoding does not generate a separate indicator column
+    for missing values because ``dummy_na=False`` by default.
+    """
+
+    # Literal argument validation
+    valid_categorical_strategy = ["category", "label", "onehot", "drop"]
+    if categorical_strategy not in valid_categorical_strategy:
+        raise ValueError(f"Invalid categorical_strategy '{categorical_strategy}'. Allowed values: {valid_categorical_strategy}")
+
+    # Max one-hot categories argument validation
+    if max_onehot_categories is not None and max_onehot_categories < 1:
+        raise ValueError("max_onehot_categories must be greater than 0 or None")
+
+    # Selected output for boolean
+    bool_type = int if bool_as_int else bool
+
+    # --- CONSTANTS ---
+
+    # Null string values to map
+    NULL_VALUES = {
+        "na", "n/a", "nan", "NA", "NaT", "none", "null", ""
+    }
+
+    # Boolean string values ​​to map
+    VALID_BOOL_VALUES = {
+        "true", "1", "1.0",
+        "false", "0", "0.0"
+    }
+
+
+    # Map to transform string to boolean
+    BOOL_MAP = {
+        "true": True,
+        "1": True,
+        "1.0": True,
+        "false": False,
+        "0": False,
+        "0.0": False
+    }
+
+    # Default value used to replace missing values in Pandas dtype 'Boolean' columns
+    BOOL_NULL_VALUES = False
+
+    # Default value used to replace missing values in Pandas dtype 'numeric' columns
+    NUMERIC_NULL_VALUES = 0
+
+    # ------------------------------------------------------------------
+    # 1. Normalize text and missing values
+    # ------------------------------------------------------------------
+    cleaned_data = (
+        col_data.astype("string")
+        .str.strip()
+        .str.lower()
+    )
+
+    normalized_data = cleaned_data.mask(
+        cleaned_data.isin(NULL_VALUES),
+        pd.NA
+    )
+
+    non_null = normalized_data.dropna()
+
+    # ------------------------------------------------------------------
+    # 2. Detect boolean-like values
+    # ------------------------------------------------------------------
+    if not non_null.empty:
+        unique_vals = set(non_null.unique())
+
+        if unique_vals.issubset(VALID_BOOL_VALUES):
+
+            mapped_col = normalized_data.map(BOOL_MAP).astype("boolean") # Incluye nulos
+
+            # return mapped_col.fillna(BOOL_NULL_VALUES).astype(bool_type)
+
+            if bool_as_int:
+                if bool_null_as_false:
+                    return mapped_col.fillna(BOOL_NULL_VALUES).astype(int) # Rellenamos los nulos con el valor de la constante y lo pasamos a entero sin nulos
+
+                return mapped_col.astype("Int64") # Devolvemos los enteros con nulos
+
+            else:
+                if bool_null_as_false:
+                    return mapped_col.fillna(BOOL_NULL_VALUES).astype(bool) # Rellenamos los nulos con el valor de la constante y lo pasamos a bool sin nulos
+
+                return mapped_col.astype("boolean") # Devolvemos los boolean con nulos
+
+    # ------------------------------------------------------------------
+    # 3. Try strict numeric conversion
+    # ------------------------------------------------------------------
+    try:
+        # return pd.to_numeric(normalized_data, errors="raise")
+        numeric_col = pd.to_numeric(normalized_data, errors="raise")
+
+        if numeric_null_as_zero:
+            numeric_col = numeric_col.fillna(NUMERIC_NULL_VALUES)
+
+        return numeric_col
+
+    except (ValueError, TypeError):
+        pass
+
+    # ------------------------------------------------------------------
+    # 4. Handle categorical columns
+    # ------------------------------------------------------------------
+    if categorical_strategy == "category":
+        return col_data.astype("category")
+
+    elif categorical_strategy == "label":
+        return col_data.astype("category").cat.codes
+
+    elif categorical_strategy == "onehot":
+        if (
+            max_onehot_categories is not None
+            and col_data.nunique() > max_onehot_categories
+        ): # Si hay muchas categorías únicas devolvemos la columna tal cual para no crear demasiadas columnas alternativas
+            return col_data
+
+        return pd.get_dummies(
+            col_data,
+            prefix=col_name,
+            dtype=bool_type
+        )
+
+    elif categorical_strategy == "drop":
+        return None
+    
+
 # endregion Aux Functions ------------------------------------------------------
 
 # region ML Functions ----------------------------------------------------------
 
 def prepare_dataframe_for_ml(
     df: pd.DataFrame,
-    fillna_cols: Collection[str] | None = None,
     excluded_cols: Collection[str] | None = None,
+    # zero_fill_num_cols: Collection[str] | None = None,
     bool_as_int: bool = False,
-    # categorical_strategy: str = "category",  # "category", "label", "onehot", "drop"
-    categorical_strategy: Literal["category", "label", "onehot", "drop"] = "category"
+    bool_null_as_false: bool = False,
+    numeric_null_as_zero: bool = False,
+    categorical_strategy: Literal["category", "label", "onehot", "drop"] = "category",
+    max_onehot_categories: int | None = 20
 ) -> pd.DataFrame:
     """
     Prepare a DataFrame for Machine Learning models.
@@ -46,10 +287,6 @@ def prepare_dataframe_for_ml(
     df : pd.DataFrame
         Input DataFrame.
 
-    fillna_cols : Collection[str] or None, default=None
-        Names of numeric columns whose missing values should be replaced
-        with ``0``.
-
     excluded_cols : Collection[str] or None, default=None
         Columns excluded from every transformation. These columns are
         returned unchanged.
@@ -62,6 +299,32 @@ def prepare_dataframe_for_ml(
 
         - ``True``:
         Convert boolean values to ``0`` and ``1``.
+
+    bool_null_as_false : bool, default=False
+        Whether missing values in boolean columns should be replaced
+        with False (or 0 when ``bool_as_int=True``).
+
+        - ``True``:
+        Replace missing values with False or 0.
+
+        - ``False``:
+        Preserve missing values using Pandas nullable dtypes:
+        ``boolean`` when ``bool_as_int=False`` or ``Int64`` when
+        ``bool_as_int=True``.
+
+    numeric_null_as_zero : bool, default=False
+        Whether missing values in numeric columns should be replaced
+        with ``0``.
+
+        This applies to both native numeric columns and numeric values
+        inferred from Object/String columns.
+
+        - ``True``:
+        Replace missing numeric values with ``0``.
+
+        - ``False``:
+        Preserve missing numeric values using the appropriate
+        Pandas nullable dtype when applicable.
 
     categorical_strategy : {"category", "label", "onehot", "drop"}, default="category"
         Strategy used to process categorical columns.
@@ -78,6 +341,14 @@ def prepare_dataframe_for_ml(
         - ``"drop"``:
         Remove categorical columns from the DataFrame.
 
+    max_onehot_categories : int or None, default=20
+        Maximum number of unique categories allowed when applying
+        One-Hot Encoding.
+
+        If a column exceeds this limit, it is returned unchanged.
+
+        Set to None to disable the limit.
+
     Returns
     -------
     pd.DataFrame
@@ -87,133 +358,168 @@ def prepare_dataframe_for_ml(
     -----
     Object and string columns are first inspected for boolean-like and
     numeric values before being treated as categorical variables.
+
+    Missing values in boolean columns are handled according to
+    ``bool_null_as_false``.
+
+    Missing values in numeric columns are handled according to
+    ``numeric_null_as_zero``.
+
+    Datetime columns preserve missing values as ``pd.NA``.
     """
 
-
+    # Literal argument validation
     valid_categorical_strategy = ["category", "label", "onehot", "drop"]
     if categorical_strategy not in valid_categorical_strategy:
         raise ValueError(f"Invalid categorical_strategy '{categorical_strategy}'. Allowed values: {valid_categorical_strategy}")
 
-    df = df.copy()
+    # Max one-hot categories argument validation
+    if max_onehot_categories is not None and max_onehot_categories < 1:
+        raise ValueError("max_onehot_categories must be greater than 0 or None")
 
+    # Selected output for boolean
     bool_type = int if bool_as_int else bool
+
+    # Selected excluded columns
     excluded_cols = set(excluded_cols or [])
+
+    # --- CONSTANTS ---
+
+    # Default value used to replace missing values in Pandas dtype 'bool' columns
+    BOOL_NULL_VALUES = False
+
+    # Default value used to replace missing values in Pandas dtype 'numeric' columns
+    NUMERIC_NULL_VALUES = 0
+
+
+    df = df.copy()
 
     for col in list(df.columns):
 
+        # ------------------------------------------------------------------
+        # 0. Excluded columns
+        # ------------------------------------------------------------------
         if col in excluded_cols:
             continue
 
-        col_data = df[col]
+        col_data = df[col] # Columna que se mapeara a lo largo de la función
 
-        # --- Boolean ---
+        # ------------------------------------------------------------------
+        # 1. Pandas dtype 'Boolean'
+        # ------------------------------------------------------------------
+        # Mantener bool o convertir a int y poner valores faltantes a False
         if pd.api.types.is_bool_dtype(col_data):
-            df[col] = col_data.astype(bool_type)
+            # df[col] = col_data.astype(bool_type)
+            # df[col] = col_data.fillna(BOOL_NULL_VALUES).astype(bool_type)
 
-        # --- Object / String ---
-        elif (
-            pd.api.types.is_object_dtype(col_data)
-            or pd.api.types.is_string_dtype(col_data)
-        ):
-            
-            # ------------------------------------------------------------------
-            # 1) Detect boolean-like values
-            # ------------------------------------------------------------------
-            non_null = col_data.dropna() # Crea una copia de la columna SIN valores nulos (NaN)
+            if bool_as_int:
+                if bool_null_as_false:
+                    df[col] = col_data.fillna(BOOL_NULL_VALUES).astype(int) # Rellenamos los nulos con el valor de la constante y lo pasamos a entero sin nulos
+                else:
+                    df[col] = col_data.astype("Int64") # Devolvemos los enteros con nulos
 
-            # --- Detect boolean-like (VERSIÓN DEFINITIVA) ---
-            if len(non_null) > 0:
-                # 1. Limpiamos: pasamos a string, quitamos espacios y ponemos en minúscula
-                # Esto convierte "" en un string vacío limpio y "  True  " en "true" y fillna para convertir los nulos al string "nan"
-                # cleaned_data = col_data.fillna("nan").astype(str).str.strip().str.lower()
-                cleaned_data = (
-                    col_data.fillna("nan")
-                    .astype(str)
-                    .str.strip()
-                    .str.lower()
-                )
-                
-                # 2. Definimos qué valores aceptamos como "booleano" 
-                # Incluimos el string vacío '' y 'nan' porque suelen venir de celdas vacías
-                valid_bools_str = {"true", "false", "1", "0", "1.0", "0.0", "nan", "none", "null", ""}
-                
-                unique_vals = set(cleaned_data.unique())
+            else:
+                if bool_null_as_false:
+                    df[col] = col_data.fillna(BOOL_NULL_VALUES).astype(bool) # Rellenamos los nulos con el valor de la constante y lo pasamos a bool sin nulos
+                else:
+                    df[col] = col_data.astype("boolean") # Devolvemos los boolean con nulos
 
-                if unique_vals.issubset(valid_bools_str):
-                    # 3. Mapeo estricto
-                    # Lo que no esté aquí (como "" o "nan") se convertirá en NaN por el .map()
-                    bool_map = {
-                        "true": True, "1": True, "1.0": True,
-                        "false": False, "0": False, "0.0": False
-                    }
-                    
-                    mapped_col = cleaned_data.map(bool_map)
-                    
-                    # 4. Decisión final: los vacíos/nulos los tratamos como False (común en ML)
-                    if bool_as_int:
-                        df[col] = mapped_col.fillna(False).astype(int)
-                    else:
-                        df[col] = mapped_col.fillna(False).astype(bool)
-                    continue
-                
+        # ------------------------------------------------------------------
+        # 2. Pandas dtype 'Datetime'
+        # ------------------------------------------------------------------
+        # Convertir a formato timestamp de pandas como epoch y poner valores faltantes a pd.NA
+        elif pd.api.types.is_datetime64_any_dtype(col_data):
+            # df[col] = col_data.view("int64") # Esto peta en versiones modernas
+            # df[col] = col_data.astype("int64")
 
-            # ------------------------------------------------------------------
-            # 2) Try strict numeric conversion
-            #
-            # pd.to_numeric(errors="raise") converts the entire column only if
-            # every non-null value is a valid numeric representation.
-            #
-            # Accepted examples:
-            #   - Integers:        "1", "-5", "+10"
-            #   - Floats:          "3.14", "-0.5"
-            #   - Scientific:      "1e3", "2.5E-4"
-            #   - Missing values:  None, np.nan, "NaN", "nan"
-            #   - Infinity:        np.inf, "inf", "-inf"
-            #
-            # If any value cannot be interpreted as numeric (e.g. "hello",
-            # "abc", "12a", "1,5"), a ValueError is raised and the column is
-            # treated as categorical.
-            # ------------------------------------------------------------------
-            try:
-                df[col] = pd.to_numeric(col_data, errors="raise")
+            # df[col] = (
+            #     col_data.astype("int64")
+            #     .where(col_data.notna(), pd.NA)
+            # )
+
+            timestamps = col_data.astype("int64").astype("Int64") # Los nulos pasan a ser el mínimo de entero negativo de 64bit, pero cambiamos el tipo a entero con nulos
+            timestamps = timestamps.mask(col_data.isna()) # Convertimos los enteros negativos en pd.NA permitidos en los enteros con nulos
+            # timestamps[col_data.isna()] = pd.NA
+
+            df[col] = timestamps
+
+        # ------------------------------------------------------------------
+        # 3. Pandas dtype 'Numeric'
+        # ------------------------------------------------------------------
+        elif pd.api.types.is_numeric_dtype(col_data):
+            # continue
+            if numeric_null_as_zero:
+                df[col] = col_data.fillna(NUMERIC_NULL_VALUES)
+
+        # ------------------------------------------------------------------
+        # 4. Pandas dtype 'Category'
+        # ------------------------------------------------------------------
+        # Convertir el category de pandas en función a la estrategia seleccionada
+        elif isinstance(col_data.dtype, pd.CategoricalDtype):
+            # continue
+            if categorical_strategy == "category":
                 continue
 
-            except Exception:
-                pass
-
-            # ------------------------------------------------------------------
-            # 3) Handle categorical columns
-            # ------------------------------------------------------------------
-            if categorical_strategy == "category":
-                df[col] = col_data.astype("category")
-
             elif categorical_strategy == "label":
-                df[col] = col_data.astype("category").cat.codes
+                df[col] = col_data.cat.codes
 
             elif categorical_strategy == "onehot":
-                dummies = pd.get_dummies(col_data, prefix=col)
-                df = pd.concat([df.drop(columns=[col]), dummies], axis=1)
+                if (
+                    max_onehot_categories is not None
+                    and col_data.nunique() > max_onehot_categories
+                ): # Si hay muchas categorías únicas devolvemos la columna tal cual para no crear demasiadas columnas alternativas
+                    continue
+
+                result = pd.get_dummies(
+                    col_data,
+                    prefix=col,
+                    dtype=int if bool_as_int else bool
+                )
+
+                df = pd.concat(
+                    [df.drop(columns=[col]), result],
+                    axis=1
+                )
 
             elif categorical_strategy == "drop":
                 df = df.drop(columns=[col])
 
-            else:
-                raise ValueError(f"Invalid categorical_strategy: {categorical_strategy}")
+        # ------------------------------------------------------------------
+        # 5. Pandas dtype 'Object' or 'String'
+        # ------------------------------------------------------------------
+        elif (
+            pd.api.types.is_object_dtype(col_data)
+            or pd.api.types.is_string_dtype(col_data)
+        ):
 
-        # --- Datetime ---
-        elif pd.api.types.is_datetime64_any_dtype(col_data):
-            # df[col] = col_data.view("int64") # Esto peta en versiones modernas
-            df[col] = col_data.astype("int64")
+            result = _process_object_string_column(
+                col_data=col_data,
+                col_name=col,
+                bool_as_int=bool_as_int,
+                bool_null_as_false=bool_null_as_false,
+                numeric_null_as_zero=numeric_null_as_zero,
+                categorical_strategy=categorical_strategy,
+                max_onehot_categories=max_onehot_categories
+            )
 
-        # --- Numeric / Category already fine ---
+            if result is None: # Es categorical y tenemos seleccionado drop, por tanto eliminamos la columna
+                df = df.drop(columns=[col])
+
+            elif isinstance(result, pd.DataFrame): # Es categorical y tenemos seleccionado one-hot, por tanto se concatenan las nuevas columnas
+                df = pd.concat(
+                    [df.drop(columns=[col]), result],
+                    axis=1
+                )
+
+            else: # Cualquier otro caso se cambia la columna por la columna resultado
+                df[col] = result
+
+        # ------------------------------------------------------------------
+        # 6. Pandas others dtype that do not require mapping
+        # ------------------------------------------------------------------
         else:
             continue
 
-    # --- Fill NaNs ---
-    if fillna_cols:
-        for col in fillna_cols:
-            if col in df.columns and pd.api.types.is_numeric_dtype(df[col]):
-                df[col] = df[col].fillna(0) # Rellena todo los NaN numericos con 0
 
     return df
 

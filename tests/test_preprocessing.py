@@ -899,7 +899,7 @@ class TestPreprocessingML:
 
         processed = prepare_dataframe_for_ml(
             df,
-            fillna_cols=["feat_with_nan"],
+            zero_fill_num_cols=["feat_with_nan"],
             excluded_cols=["excluded"],
         )
 

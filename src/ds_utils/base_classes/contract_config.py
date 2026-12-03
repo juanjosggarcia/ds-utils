@@ -6,6 +6,7 @@ class ContractNamingConfig:
 
     COLUMN_PREFIX: str = "COL_"
     INDEX_CONSTANT: str = "COL_INDEX"
+    TARGET_CONSTANT: str = "COL_TARGET"
 
     DF_NAME: str = "DF_NAME"
     DATA_COLUMNS: str = "DATA_COLUMNS"

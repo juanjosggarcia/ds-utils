@@ -205,6 +205,73 @@ def get_class_attributes(
 
     return "\n".join(sections)
 
+def get_class_tree(
+    cls: type,
+    show_attributes: bool = False,
+    show_attribute_values: bool = False,
+) -> str:
+    """
+    Return a formatted string representing the hierarchy of nested classes.
+
+    Optionally, the attributes defined directly in each class are included.
+    Attribute values can also be displayed when explicitly requested.
+
+    Parameters
+    ----------
+    cls : type
+        Class to inspect and use as the root of the hierarchy.
+    show_attributes : bool, default=False
+        Whether to include class attributes in the hierarchy.
+    show_attribute_values : bool, default=False
+        Whether to display attribute values instead of only their names.
+        Only applies when `show_attributes=True`.
+
+    Returns
+    -------
+    str
+        Formatted string containing the class hierarchy and, optionally,
+        its attributes.
+    """
+
+    separator = "-" * 80
+    sections = []
+
+    def _recursive(current_cls: type, level: int = 0) -> None:
+        """Recursively traverse nested classes."""
+
+        indent = "    " * level
+        sections.append(f"{indent}{current_cls.__name__}")
+
+        if show_attributes:
+            attributes = get_class_attributes_dict(current_cls)
+
+            for name, value in attributes["class_attributes"].items():
+
+                attribute = (
+                    f"{name}: {value!r}"
+                    if show_attribute_values
+                    else name
+                )
+
+                sections.append(f"{indent}    - {attribute}")
+
+        nested_classes = {
+            name: value
+            for name, value in vars(current_cls).items()
+            if isinstance(value, type)
+            and value.__module__ == current_cls.__module__
+        }
+
+        for nested_cls in nested_classes.values():
+            _recursive(nested_cls, level + 1)
+
+    sections.append(f"Class hierarchy: {cls.__name__}")
+    sections.append(separator)
+
+    _recursive(cls)
+
+    return "\n".join(sections)
+
 def get_df_info(df: pd.DataFrame) -> str:
     """
     Return a summary of a DataFrame as a string.

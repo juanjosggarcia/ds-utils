@@ -96,6 +96,7 @@ Disponible a través de la fachada pública `ds_utils.preprocessing.preprocessin
   * Utilidades de formateo: `print_html_table`, `print_html_list`, `print_html_dict`, `print_html_section`, `print_markdown_table`, `print_markdown_list`, `print_markdown_section`, `print_console_table`, `print_console_list`, `print_console_section`, `print_math_list_expression`, `print_math_expression`, `print_math_section` y `format_time_gap`.
   * `get_class_attributes`: obtiene los atributos de una clase y, opcionalmente, los atributos de instancia, devolviéndolos como una cadena de texto formateada.
   * `get_class_attributes_dict`: obtiene los atributos de una clase y los devuelve en un diccionario estructurado para su procesamiento y reutilización.
+  * `get_class_tree`: obtiene de forma recursiva la representación textual de la jerarquía de clases anidadas a partir de una clase raíz.
   * `get_df_info`: obtiene un resumen general del DataFrame (dimensiones, columnas, valores no nulos, tipos de datos y uso de memoria), devolviéndolo como una cadena de texto para su visualización o reutilización.
 
 * **Utilidades matemáticas y LaTeX (`ds_utils.eda.math_utilities`)**:
@@ -171,6 +172,15 @@ Las integraciones con librerías externas utilizan importaciones lazy cuando cor
 * **Utilidades de ejecución paralela (`ds_utils.core.parallel_utilities`):**
 
   * `parallelize`: ejecuta una función concurrentemente sobre los elementos de un iterable mediante hilos (`ThreadPoolExecutor`). Devuelve dos listas separadas: una con los resultados de las ejecuciones completadas correctamente y otra con los errores producidos. Cada entrada conserva el elemento original asociado al resultado o al error. Los resultados y errores se recopilan en orden de finalización, y las excepciones se capturan para permitir que el procesamiento continúe con las demás tareas.
+
+---
+
+### Validación de datos (`ds_utils.validation`)
+
+* **Utilidades para esquemas Pandera (`ds_utils.validation.validation_utilities`):**
+
+  * `infer_pandera_type`: mapea un `dtype` de pandas a su tipo equivalente en Pandera (`bool`, `int`, `float`, `pa.Category`, `pa.DateTime`, `str` u `object`).
+  * `generate_pandera_schema`: genera automáticamente el código fuente Python de una clase esquema basada en `pa.DataFrameModel` (`{class_name}Schema`) con tipos inferidos, nulabilidad (`nullable_default` o inferida de `NaN`) y coerción, junto con un `@dataclass(frozen=True)` de agrupación semántica de columnas (`{class_name}Columns` con `INDEX`, `TARGET`, `BINARY`, `NUMERICAL` y `CATEGORICAL`), validando identificadores y referencias antes de generar el código.
 
 ---
 
@@ -409,14 +419,16 @@ notebook_samples/
 │   └── preview_utilities_demo.ipynb
 ├── ml/
 │   └── ml_utilities_demo.ipynb
-└── preprocessing/
-    ├── preprocessing_counters_utilities_demo.ipynb
-    ├── preprocessing_features_utilities_demo.ipynb
-    ├── preprocessing_finders_utilities_demo.ipynb
-    ├── preprocessing_handlers_utilities_demo.ipynb
-    ├── preprocessing_ml_utilities_demo.ipynb
-    ├── preprocessing_others_utilities_demo.ipynb
-    └── preprocessing_remove_utilities_demo.ipynb
+├── preprocessing/
+│   ├── preprocessing_counters_utilities_demo.ipynb
+│   ├── preprocessing_features_utilities_demo.ipynb
+│   ├── preprocessing_finders_utilities_demo.ipynb
+│   ├── preprocessing_handlers_utilities_demo.ipynb
+│   ├── preprocessing_ml_utilities_demo.ipynb
+│   ├── preprocessing_others_utilities_demo.ipynb
+│   └── preprocessing_remove_utilities_demo.ipynb
+└── validation/
+    └── validation_utilities_demo.ipynb
 ```
 
 > **Nota importante**: Estos notebooks están concebidos como material de consulta, documentación interactiva y ejemplos pedagógicos dentro del repositorio. **No se instalan como parte del paquete al añadir `ds-utils` como dependencia externa**.
